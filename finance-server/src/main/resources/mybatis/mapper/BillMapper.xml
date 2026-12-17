@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.finance.mapper.BillMapper">
+
+    <select id="selectBillPage" resultType="com.finance.vo.BillVO">
+        SELECT
+            b.id,
+            b.bill_no,
+            b.book_id,
+            ab.book_name,
+            b.category_id,
+            c.category_name,
+            b.amount,
+            b.type,
+            b.pay_type,
+            b.remark,
+            b.user_id,
+            u.nickname AS user_name,
+            b.bill_time,
+            b.create_time
+        FROM t_bill b
+        LEFT JOIN t_account_book ab ON b.book_id = ab.id
+        LEFT JOIN t_category c ON b.category_id = c.id
+        LEFT JOIN t_user u ON b.user_id = u.id
+        WHERE b.deleted = 0
+        <if test="q.bookId != null">
+            AND b.book_id = #{q.bookId}
+        </if>
+        <if test="q.categoryId != null">
+            AND b.category_id = #{q.categoryId}
+        </if>
+        <if test="q.type != null">
+            AND b.type = #{q.type}
+        </if>
+        <if test="q.startTime != null">
+            AND b.bill_time &gt;= #{q.startTime}
+        </if>
+        <if test="q.endTime != null">
+            AND b.bill_time &lt; #{q.endTime}
+        </if>
+        <!-- 数据权限：仅本人可看时，强制按 user_id 过滤，防止越权 -->
+        <if test="scopeUserId != null">
+            AND b.user_id = #{scopeUserId}
+        </if>
+        ORDER BY b.bill_time DESC, b.id DESC
+    </select>
+
+</mapper>

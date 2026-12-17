@@ -1,0 +1,50 @@
+spring:
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    # 容器环境下 DB_HOST 是 compose 里的服务名 mysql，不是 127.0.0.1
+    url: jdbc:mysql://${DB_HOST:mysql}:${DB_PORT:3306}/${DB_NAME:finance_db}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true&useServerPrepStmts=true&cachePrepStmts=true
+    username: ${DB_USER:root}
+    # 不在配置文件里写弱默认值：变量没传就直接启动失败，比带着 123456 上线安全
+    password: ${DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 10
+      idle-timeout: 300000
+      connection-timeout: 5000
+      max-lifetime: 1800000
+      connection-test-query: SELECT 1
+
+  data:
+    redis:
+      host: ${REDIS_HOST:redis}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      database: 0
+      timeout: 2000ms
+      lettuce:
+        pool:
+          max-active: 16
+          max-idle: 8
+          min-idle: 2
+          max-wait: 1000ms
+
+# 票据附件对象存储
+minio:
+  endpoint: ${MINIO_ENDPOINT:http://minio:9000}
+  # 浏览器访问预签名地址时用的地址，容器内是 minio:9000，宿主机是 127.0.0.1:9000
+  public-endpoint: ${MINIO_PUBLIC_ENDPOINT:http://127.0.0.1:9000}
+  access-key: ${MINIO_ACCESS_KEY}
+  secret-key: ${MINIO_SECRET_KEY}
+  bucket: ${MINIO_BUCKET:finance-attachment}
+  presign-expire-seconds: 600
+
+mybatis-plus:
+  configuration:
+    log-slow-sql: true
+    slow-sql-threshold: 500
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
+
+logging:
+  level:
+    root: warn
+    com.finance: info

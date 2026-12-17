@@ -1,0 +1,80 @@
+spring:
+  application:
+    name: finance-server
+  # 票据附件上传：Tomcat 默认单文件上限只有 1MB，手机拍的票据照片轻松超过，
+  # 会直接抛 FileSizeLimitExceededException 变成 500。这里与前端校验（10MB）对齐并留余量。
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 25MB
+  profiles:
+    active: dev
+  jackson:
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: GMT+8
+    default-property-inclusion: non_null
+
+server:
+  port: 8080
+  servlet:
+    encoding:
+      charset: UTF-8
+      enabled: true
+      force: true
+  tomcat:
+    max-swallow-size: -1
+
+# 接口文档
+knife4j:
+  enable: true
+  setting:
+    language: zh_cn
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+  api-docs:
+    path: /v3/api-docs
+
+# 健康检查
+management:
+  endpoints:
+    web:
+      exposure:
+        # 只留健康检查，metrics/info 不对公网暴露
+        include: health
+  endpoint:
+    health:
+      show-details: never
+
+logging:
+  level:
+    root: info
+    com.finance: debug
+
+mybatis-plus:
+  mapper-locations: classpath*:/mybatis/mapper/**/*.xml
+  configuration:
+    map-underscore-to-camel-case: true
+    log-slow-sql: true
+    slow-sql-threshold: 200
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+  global-config:
+    banner: false
+    db-config:
+      id-type: auto
+      logic-delete-field: deleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+
+# Sa-Token 配置
+sa-token:
+  token-name: satoken
+  timeout: 7200
+  active-timeout: -1
+  is-concurrent: true
+  is-share: false
+  token-style: uuid
+  is-log: false
+  is-print: false
+

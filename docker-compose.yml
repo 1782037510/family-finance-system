@@ -1,0 +1,157 @@
+# 家庭财务系统 · 容器编排
+#
+# 一键起：docker compose up -d --build
+# 查看：  docker compose ps / docker compose logs -f backend
+# 停止：  docker compose down          （保留数据卷）
+# 清库：  docker compose down -v       （连数据一起删，慎用）
+#
+# 端口规划（刻意避开本机直装版，两套可同时存在，互不干扰）：
+#   8090 -> 前端 Nginx（容器版入口）
+#   8080 -> 后端（仅本机可访问，生产可去掉这行，只从 Nginx 转发）
+#   3307 -> MySQL（避开本机 3306）
+#   6380 -> Redis（避开本机 6379）
+#   9000/9001 -> MinIO API / 控制台
+
+services:
+  mysql:
+    image: mysql:8.0.34
+    container_name: finance-mysql
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_general_ci
+      - --default-time-zone=+08:00
+      - --max_connections=300
+      - --slow_query_log=1
+      - --long_query_time=0.5
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required, see .env.example}
+      MYSQL_DATABASE: ${DB_NAME:-finance_db}
+      TZ: Asia/Shanghai
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      # 只在数据卷为空（首次启动）时执行，重建容器不会重复灌数据。
+      # 只挂 01/02 两个建库脚本：整目录挂载会把 03 升级脚本、_check.sql、
+      # 旧结构的 local-data.sql dump 也一起执行，轻则报错中断初始化，重则灌进过期的表结构。
+      - ./sql/01_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./sql/02_init_data.sql:/docker-entrypoint-initdb.d/02_init_data.sql:ro
+    healthcheck:
+      # 用 mysqladmin ping 判断真正可用，而不是容器进程还活着
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p${DB_PASSWORD:?DB_PASSWORD is required, see .env.example}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    networks:
+      - finance-net
+
+  redis:
+    image: redis:7.2-alpine
+    container_name: finance-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    ports:
+      - "6380:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - finance-net
+
+  # 对象存储：RustFS（S3 兼容，接口沿用 MinIO 的 /minio/health/live 与 S3 v4 签名）
+  # 说明：MinIO 开源版已于 2026 年归档，官方镜像与二进制全部下架（dl.min.io 返回 410 Gone），
+  #       故改用仍在维护的 RustFS，后端仍用 minio-java SDK 访问，无需改代码。
+  rustfs:
+    image: rustfs/rustfs:latest
+    container_name: finance-rustfs
+    restart: unless-stopped
+    environment:
+      RUSTFS_ACCESS_KEY: ${MINIO_ACCESS_KEY:?MINIO_ACCESS_KEY is required}
+      RUSTFS_SECRET_KEY: ${MINIO_SECRET_KEY:?MINIO_SECRET_KEY is required}
+      RUSTFS_CONSOLE_ENABLE: "true"
+      TZ: Asia/Shanghai
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    networks:
+      - finance-net
+
+  backend:
+    build:
+      context: ./finance-server
+      dockerfile: Dockerfile
+    image: finance-server:1.0.0
+    container_name: finance-backend
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:-finance_db}
+      DB_USER: root
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required, see .env.example}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      MINIO_ENDPOINT: http://rustfs:9000
+      MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT:-http://127.0.0.1:9000}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?MINIO_ACCESS_KEY is required}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?MINIO_SECRET_KEY is required}
+      MINIO_BUCKET: ${MINIO_BUCKET:-finance-attachment}
+      # 允许跨域的前端来源白名单，逗号分隔，禁止用 *
+      APP_CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:8090,http://127.0.0.1:8090}
+    ports:
+      - "8080:8080"
+    volumes:
+      - backend_logs:/app/logs
+    depends_on:
+      # 等 MySQL 真的能连，而不是"容器起来了"
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      rustfs:
+        condition: service_started
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+    networks:
+      - finance-net
+
+  frontend:
+    build:
+      context: ./finance-web
+      dockerfile: Dockerfile
+    image: finance-web:1.0.0
+    container_name: finance-frontend
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+    ports:
+      - "8090:80"
+    depends_on:
+      - backend
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+    networks:
+      - finance-net
+
+volumes:
+  mysql_data:
+  redis_data:
+  minio_data:
+  backend_logs:
+
+networks:
+  finance-net:
+    driver: bridge

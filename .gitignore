@@ -1,0 +1,27 @@
+# ---- 密钥与本地配置 ----
+.env
+*.env.local
+application-local.yml
+application-secret.yml
+
+# ---- 构建产物 ----
+target/
+dist/
+node_modules/
+*.jar
+*.log
+
+# ---- 系统与 IDE ----
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+# ---- 压测与运行残留（体积大、可重现，不入库）----
+perf/
+*.jtl
+local-data.sql
+_check.sql
+验收截图/ui_regression/
+*.zip
+*.mp4
